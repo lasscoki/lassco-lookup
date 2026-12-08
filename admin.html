@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>LASSCO Lookup - Devices</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:14px system-ui,sans-serif;background:#e9edf1;color:#1f2d3d}
+  header{background:#1f2d3d;color:#fff;padding:12px 16px;font-weight:600;display:flex;gap:10px;align-items:center}
+  header span{flex:1}
+  main{padding:10px;max-width:1100px;margin:0 auto}
+  .card{background:#fff;border-radius:10px;padding:10px;margin-bottom:12px;overflow-x:auto}
+  h2{font-size:15px;margin:2px 0 8px}
+  table{border-collapse:collapse;width:100%;font-size:12px}
+  th{background:#1f2d3d;color:#fff;text-align:left;padding:5px 4px;white-space:nowrap}
+  td{padding:5px 4px;border-bottom:1px solid #e3e8ed;vertical-align:top}
+  td.ua{font-size:11px;color:#6b7785;max-width:260px;word-break:break-word}
+  .st{font-weight:600;border-radius:8px;padding:1px 7px;white-space:nowrap}
+  .pending{background:#fff1c2;color:#7a5a00}.approved{background:#d8f3dc;color:#1b5e20}.blocked{background:#fde0e0;color:#a31515}
+  button{border:0;border-radius:14px;padding:5px 11px;font-size:12px;cursor:pointer;margin:1px;color:#fff;background:#2b7de9}
+  button.ok{background:#2e9d4b}button.no{background:#d93636}button.grey{background:#8a96a3}
+  form{display:flex;gap:8px;max-width:420px;margin:40px auto}
+  input{flex:1;font-size:16px;padding:10px;border:1px solid #c5ccd3;border-radius:20px}
+  #msg{text-align:center;color:#a31515;min-height:20px}
+  .muted{color:#6b7785}
+</style>
+</head>
+<body>
+<header><span>LASSCO Lookup - who uses it</span><button id="refresh" class="grey" hidden>Refresh</button></header>
+<form id="f"><input id="pin" type="password" autocomplete="new-password" placeholder="Admin PIN"><button>Open</button></form>
+<div id="msg"></div>
+<main id="main" hidden>
+  <div class="card"><h2>Phones / PCs</h2><table id="dev"></table>
+    <div class="muted" style="margin-top:6px">New phones wait for you to approve them. Blocked ones are refused straight away. Forget = remove from the list (if it sends the PIN again it comes back as waiting).</div></div>
+  <div class="card"><h2>Latest activity</h2><table id="log"></table></div>
+</main>
+<script>
+var API = 'https://script.google.com/macros/s/AKfycbwM-Ov_rESIla9qV4mVrJdZXemRlr5uf9fx8WIFps2W35kVIQMwCOREAW1epsZyQm3C/exec';
+var admin = '';  // kept only while this page is open
+var msg = document.getElementById('msg');
+
+function call(extra) {
+  var body = { admin: admin };
+  for (var k in extra) body[k] = extra[k];
+  return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); });
+}
+function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function row(tbl, cells, head) {
+  var tr = document.createElement('tr');
+  cells.forEach(function (c) { if (c instanceof Node) { var td = el(head ? 'th' : 'td'); td.appendChild(c); tr.appendChild(td); } else tr.appendChild(el(head ? 'th' : 'td', c)); });
+  tbl.appendChild(tr); return tr;
+}
+// short phone / PC name from the browser's user agent
+function kind(ua) {
+  var m;
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua)) return 'iPad';
+  if ((m = ua.match(/Android[^;)]*;\s*([^;)]+?)(?:\sBuild|\))/))) return 'Android ' + m[1].trim();
+  if (/Android/.test(ua)) return 'Android';
+  if (/Windows/.test(ua)) return 'Windows PC';
+  if (/Macintosh/.test(ua)) return 'Mac';
+  return ua.slice(0, 40);
+}
+function browser(ua) { return /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : ''; }
+var STATUS = { pending: 'waiting', approved: 'allowed', blocked: 'blocked' };
+
+function show(r) {
+  if (!r.ok) { msg.textContent = r.text || 'Error.'; return; }
+  msg.textContent = '';
+  document.getElementById('f').hidden = true;
+  document.getElementById('main').hidden = false;
+  document.getElementById('refresh').hidden = false;
+  var names = {};
+  var dev = document.getElementById('dev'); dev.textContent = '';
+  row(dev, ['Name', 'Status', 'Phone / PC', 'First seen', 'Last seen', 'Searches', ''], true);
+  var order = { pending: 0, approved: 1, blocked: 2 };
+  r.devices.sort(function (a, b) { return (order[a.status] - order[b.status]) || (b.last > a.last ? 1 : -1); });
+  r.devices.forEach(function (d) {
+    names[d.device] = d.name;
+    var acts = document.createElement('span');
+    function btn(text, cls, fn) { var b = el('button', text, cls); b.onclick = fn; acts.appendChild(b); }
+    if (d.status !== 'approved') btn('Allow', 'ok', function () { set(d, { status: 'approved' }); });
+    if (d.status !== 'blocked') btn('Block', 'no', function () { if (confirm('Block ' + (d.name || 'this device') + '?')) set(d, { status: 'blocked' }); });
+    btn('Rename', '', function () { var n = prompt('Name for this phone/PC', d.name); if (n) set(d, { name: n }); });
+    btn('Forget', 'grey', function () { if (confirm('Remove ' + (d.name || 'this device') + ' from the list?')) set(d, { status: 'forget' }); });
+    var ua = el('div', kind(d.ua) + (browser(d.ua) ? ' - ' + browser(d.ua) : ''));
+    var tr = row(dev, [d.name || '(no name)', el('span', STATUS[d.status] || d.status, 'st ' + d.status), ua, d.first, d.last, d.searches, acts]);
+    tr.children[2].className = 'ua'; tr.children[2].title = d.ua;
+  });
+  if (!r.devices.length) row(dev, ['No phone or PC has sent the PIN yet.', '', '', '', '', '', '']);
+  var log = document.getElementById('log'); log.textContent = '';
+  row(log, ['Time', 'Name', 'What', 'Searched'], true);
+  r.log.forEach(function (l) { row(log, [l[0], names[l[1]] || l[2] || l[1].slice(0, 8), l[3], l[4]]); });
+}
+function set(d, change) {
+  change.action = 'set'; change.device = d.device;
+  call(change).then(show).catch(function (e) { msg.textContent = 'Error: ' + e.message; });
+}
+function load() { msg.textContent = 'Loading...'; return call({}).then(show).catch(function (e) { msg.textContent = 'Error: ' + e.message; }); }
+
+document.getElementById('f').onsubmit = function (ev) {
+  ev.preventDefault();
+  var p = document.getElementById('pin');
+  admin = p.value.trim(); p.value = '';
+  if (admin) load().then(function () { if (document.getElementById('main').hidden) admin = ''; });
+};
+document.getElementById('refresh').onclick = load;
+</script>
+</body>
+</html>
