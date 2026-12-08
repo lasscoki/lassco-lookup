@@ -29,6 +29,11 @@
   .bal td.st button{font-size:12px;padding:5px 9px;border-radius:12px;white-space:nowrap}
   .bal td.st button:disabled{background:#9db8dc}
   a.pdf{color:#2b7de9;font-weight:600}
+  .bal .tog{color:#2b7de9;font-size:11px;padding-top:3px;cursor:pointer;user-select:none}
+  .bal tr.last>td{padding:0 0 6px 10px;background:#fff}
+  .bal tr.last table{font-size:10.5px;background:#f4f7fb;border-radius:6px}
+  .bal tr.last th{background:#5b6b7d;padding:3px}
+  .bal tr.last td{padding:3px;border-bottom:1px solid #e3e8ed;background:transparent}
   .pick{display:flex;gap:6px;align-items:center;padding:8px 4px 2px;font-size:12px;color:#6b7785}
   .pick select{flex:1;font-size:14px;padding:6px;border:1px solid #c5ccd3;border-radius:8px;background:#fff}
   form{display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid #d5dbe1}
@@ -102,13 +107,23 @@ function balanceBox(res) {
   b.accounts.forEach(function (a) {
     var tr = document.createElement('tr');
     cell(tr, BOOK[a[0]] || a[0]);
-    cell(tr, a[1], 'd').dir = 'auto';
+    var acc = cell(tr, a[1], 'd'); acc.dir = 'auto';
     var n = Number(a[3]);
     cell(tr, money(a[3]) + ' ' + (CUR[a[2]] || a[2]), 'n amt ' + (n > 0 ? 'owes' : n < 0 ? 'credit' : 'zero'));
     var bt = document.createElement('button'); bt.type = 'button'; bt.textContent = 'Statement';
     bt.onclick = function () { statement(a[0], a[1], bt); };
     cell(tr, '', 'st').appendChild(bt);
     t.appendChild(tr);
+    if (a[4] && a[4].length) {                         // the account's latest lines, opened under its row on a tap
+      var lr = lastRows(a[4], a[2]), tg = document.createElement('div');
+      tg.className = 'tog'; tg.dir = 'ltr'; tg.textContent = '▸ Last ' + a[4].length;
+      acc.appendChild(tg);
+      tg.onclick = function () {
+        var open = lr.style.display === 'none';
+        lr.style.display = open ? '' : 'none'; tg.textContent = (open ? '▾ Last ' : '▸ Last ') + a[4].length;
+      };
+      t.appendChild(lr);
+    }
   });
   box.appendChild(t);
   if (res.others && res.others.length) {
@@ -126,6 +141,23 @@ function balanceBox(res) {
   if (res.updated) foot.push('Data of ' + res.updated);
   var f = document.createElement('div'); f.className = 'foot'; f.textContent = foot.join('  '); box.appendChild(f);
   return box;
+}
+
+// [[date, text, debit, credit, balance]] -> a hidden row holding a small table of them
+function lastRows(lines, cur) {
+  var tr = document.createElement('tr'); tr.className = 'last'; tr.style.display = 'none';
+  var td = document.createElement('td'); td.colSpan = 4; tr.appendChild(td);
+  var t = document.createElement('table'), hr = document.createElement('tr');
+  ['Date', 'Text', 'Debit', 'Credit', 'Balance'].forEach(function (x) { var th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
+  t.appendChild(hr);
+  lines.forEach(function (l) {
+    var r = document.createElement('tr');
+    cell(r, l[0]); cell(r, l[1], 'd').dir = 'auto';
+    [2, 3, 4].forEach(function (i) { cell(r, l[i] === '' ? '' : money(l[i]), 'n'); });
+    t.appendChild(r);
+  });
+  td.appendChild(t);
+  return tr;
 }
 
 // the account's statement of account as a PDF (made on the server from the figures the ERP last sent)
