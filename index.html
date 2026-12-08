@@ -30,7 +30,7 @@
 <body>
 <header>LASSCO Part Lookup</header>
 <div id="log"></div>
-<form id="f"><input id="q" autocomplete="off" placeholder="Part number, OE or description"><button>Send</button></form>
+<form id="f"><input id="q" autocomplete="new-password" placeholder="Part number, OE or description"><button>Send</button></form>
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbwM-Ov_rESIla9qV4mVrJdZXemRlr5uf9fx8WIFps2W35kVIQMwCOREAW1epsZyQm3C/exec';
 function call(pin, q) {
@@ -38,9 +38,10 @@ function call(pin, q) {
     .then(function (r) { return r.json(); });
 }
 var log = document.getElementById('log'), q = document.getElementById('q'), pin = '';
-try { pin = localStorage.getItem('lassco_pin') || ''; } catch (e) {}
+// PIN is kept only while this page is open: every visit asks again.
+try { localStorage.removeItem('lassco_pin'); } catch (e) {}
 function add(t, c) { var d = document.createElement('div'); d.className = 'm ' + c; d.textContent = t; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
-function setPin(p) { pin = p; try { if (p) localStorage.setItem('lassco_pin', p); else localStorage.removeItem('lassco_pin'); } catch (e) {} }
+function setPin(p) { pin = p; }
 function needPin() { q.type = 'password'; q.placeholder = 'PIN'; }
 function ready() { q.type = 'text'; q.placeholder = 'Part number, OE or description'; }
 function num(v) { var n = Number(v); return isNaN(n) ? String(v) : String(Math.round(n * 100) / 100); }
