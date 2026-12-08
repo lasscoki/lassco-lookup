@@ -54,15 +54,23 @@ function call(pin, q, extra) {
     .then(function (r) { return r.json(); });
 }
 var log = document.getElementById('log'), q = document.getElementById('q'), pin = '';
-// PIN is kept only while this page is open: every visit asks again.
-try { localStorage.removeItem('lassco_pin'); } catch (e) {}
+// The PIN is typed once per phone/PC and kept: asked again only if LASSCO changes it (Block still refuses the device).
+try { pin = localStorage.getItem('lassco_pin') || ''; } catch (e) {}
 // This phone/PC's own id and the name typed once: LASSCO approves or blocks each device on the admin page.
 var device = '', name = '';
 function newId() { var a = new Uint8Array(16); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
 try { device = localStorage.getItem('lassco_device') || ''; name = localStorage.getItem('lassco_name') || ''; } catch (e) {}
 if (!device) { device = newId(); try { localStorage.setItem('lassco_device', device); } catch (e) {} }
 function add(t, c) { var d = document.createElement('div'); d.className = 'm ' + c; d.textContent = t; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
-function setPin(p) { pin = p; }
+function setPin(p) { pin = p; try { if (p) localStorage.setItem('lassco_pin', p); else localStorage.removeItem('lassco_pin'); } catch (e) {} }
+// A refused request. 'state' (waiting / blocked) means the PIN was right: keep it. Only a wrong PIN forgets it, not
+// a server error or the too-many-tries pause (that count is shared by everyone).
+function refused(r, sent) {
+  if (r.state) { setPin(sent); ready(); }
+  else if (r.text === 'Wrong PIN.') { setPin(''); needPin(); return 'Wrong PIN. Enter the PIN.'; }
+  if (r.state === 'pending') return 'Waiting for approval. Ask LASSCO to allow this phone/PC, then just send your search (no PIN again).';
+  return r.text || 'Not accepted, try again.';
+}
 function needPin() { q.type = 'password'; q.placeholder = 'PIN'; }
 function needName() { q.type = 'text'; q.placeholder = 'Your name'; }
 function ready() { q.type = 'text'; q.placeholder = 'Part number, OE or description'; }
@@ -172,7 +180,7 @@ function statement(book, account, bt) {
   bt.disabled = true;
   call(pin, '', { statement: { book: book, account: account } })
     .then(function (r) {
-      if (!r.ok) { setPin(''); needPin(); w.textContent = r.text || 'PIN no longer valid. Enter the PIN.'; return; }
+      if (!r.ok) { w.textContent = refused(r, pin); return; }
       if (!r.res.pdf) { w.textContent = r.res.msg || 'No statement.'; return; }
       var url = URL.createObjectURL(pdfBlob(r.res.pdf)), a = document.createElement('a');
       a.href = url; a.download = r.res.file || 'Statement.pdf'; a.className = 'pdf'; a.textContent = '📄 ' + a.download;
@@ -185,7 +193,8 @@ function statement(book, account, bt) {
 
 add('Send a part number, OE number or words from the description (Arabic or English). Customer balance: balance and the name, e.g. balance silver.', 'bot');
 if (!name) { add('First type your name (once, so LASSCO knows this phone/PC).', 'bot'); needName(); }
-else { add('Enter the PIN first.', 'bot'); needPin(); }
+else if (!pin) { add('Enter the PIN (once on this phone/PC).', 'bot'); needPin(); }
+else ready();
 
 document.getElementById('f').onsubmit = function (ev) {
   ev.preventDefault();
@@ -193,7 +202,9 @@ document.getElementById('f').onsubmit = function (ev) {
   q.value = '';
   if (!name) {
     name = t.slice(0, 40); try { localStorage.setItem('lassco_name', name); } catch (e) {}
-    add(name, 'me'); add('Thanks ' + name + '. Now enter the PIN.', 'bot'); needPin();
+    add(name, 'me');
+    if (pin) { add('Thanks ' + name + '.', 'bot'); ready(); }
+    else { add('Thanks ' + name + '. Now enter the PIN.', 'bot'); needPin(); }
     return;
   }
   send(t);
@@ -206,7 +217,7 @@ function send(t, shown) {
   var w = add('...', 'bot');
   call(asking ? t : pin, asking ? '' : t)
     .then(function (r) {
-      if (!r.ok) { setPin(''); needPin(); w.textContent = asking ? (r.text || 'Wrong PIN, try again.') : (r.text || 'PIN no longer valid. Enter the PIN.'); }
+      if (!r.ok) { w.textContent = refused(r, asking ? t : pin); }
       else if (asking) { setPin(t); ready(); w.textContent = 'Unlocked. Send a part number or description.'; }
       else if (r.res.rows) { w.replaceWith(table(r.res)); }
       else if (r.res.balance) { w.replaceWith(balanceBox(r.res)); }
