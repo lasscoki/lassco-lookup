@@ -25,6 +25,10 @@
   .bal h3{margin:4px 4px 6px;font-size:15px}
   .bal td.amt{font-weight:600;font-size:13px}
   .bal .owes{color:#a31515}.bal .credit{color:#1b5e20}
+  .bal td.st{padding:2px 0 2px 4px;width:1%}
+  .bal td.st button{font-size:12px;padding:5px 9px;border-radius:12px;white-space:nowrap}
+  .bal td.st button:disabled{background:#9db8dc}
+  a.pdf{color:#2b7de9;font-weight:600}
   .pick{display:flex;gap:6px;align-items:center;padding:8px 4px 2px;font-size:12px;color:#6b7785}
   .pick select{flex:1;font-size:14px;padding:6px;border:1px solid #c5ccd3;border-radius:8px;background:#fff}
   form{display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid #d5dbe1}
@@ -38,8 +42,9 @@
 <form id="f"><input id="q" autocomplete="new-password" placeholder="Part number, OE or description"><button>Send</button></form>
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbwM-Ov_rESIla9qV4mVrJdZXemRlr5uf9fx8WIFps2W35kVIQMwCOREAW1epsZyQm3C/exec';
-function call(pin, q) {
+function call(pin, q, extra) {
   var body = { pin: pin, q: q, device: device, name: name, ua: navigator.userAgent };
+  if (extra) for (var k in extra) body[k] = extra[k];
   return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
     .then(function (r) { return r.json(); });
 }
@@ -92,7 +97,7 @@ function balanceBox(res) {
   var b = res.balance, box = document.createElement('div'); box.className = 'tbl bal';
   var h = document.createElement('h3'); h.textContent = '1- ' + b.shop; h.dir = 'auto'; box.appendChild(h);
   var t = document.createElement('table'), hr = document.createElement('tr');
-  ['Book', 'Account', 'Balance'].forEach(function (x) { var th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
+  ['Book', 'Account', 'Balance', ''].forEach(function (x) { var th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
   t.appendChild(hr);
   b.accounts.forEach(function (a) {
     var tr = document.createElement('tr');
@@ -100,6 +105,9 @@ function balanceBox(res) {
     cell(tr, a[1], 'd').dir = 'auto';
     var n = Number(a[3]);
     cell(tr, money(a[3]) + ' ' + (CUR[a[2]] || a[2]), 'n amt ' + (n > 0 ? 'owes' : n < 0 ? 'credit' : 'zero'));
+    var bt = document.createElement('button'); bt.type = 'button'; bt.textContent = 'Statement';
+    bt.onclick = function () { statement(a[0], a[1], bt); };
+    cell(tr, '', 'st').appendChild(bt);
     t.appendChild(tr);
   });
   box.appendChild(t);
@@ -118,6 +126,29 @@ function balanceBox(res) {
   if (res.updated) foot.push('Data of ' + res.updated);
   var f = document.createElement('div'); f.className = 'foot'; f.textContent = foot.join('  '); box.appendChild(f);
   return box;
+}
+
+// the account's statement of account as a PDF (made on the server from the figures the ERP last sent)
+function pdfBlob(b64) {
+  var bin = atob(b64), a = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type: 'application/pdf' });
+}
+function statement(book, account, bt) {
+  add('Statement ' + (BOOK[book] || book) + ': ' + account, 'me').dir = 'auto';
+  var w = add('Making the PDF…', 'bot');
+  bt.disabled = true;
+  call(pin, '', { statement: { book: book, account: account } })
+    .then(function (r) {
+      if (!r.ok) { setPin(''); needPin(); w.textContent = r.text || 'PIN no longer valid. Enter the PIN.'; return; }
+      if (!r.res.pdf) { w.textContent = r.res.msg || 'No statement.'; return; }
+      var url = URL.createObjectURL(pdfBlob(r.res.pdf)), a = document.createElement('a');
+      a.href = url; a.download = r.res.file || 'Statement.pdf'; a.className = 'pdf'; a.textContent = '📄 ' + a.download;
+      a.dir = 'auto'; w.textContent = ''; w.appendChild(a);
+      a.click();
+    })
+    .catch(function (e) { w.textContent = 'Error: ' + e.message; })
+    .then(function () { bt.disabled = false; log.scrollTop = log.scrollHeight; });
 }
 
 add('Send a part number, OE number or words from the description (Arabic or English). Customer balance: balance and the name, e.g. balance silver.', 'bot');
